@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { compile, execute } from '../compiler/wasmEmit';
 import { parse } from '../compiler/parser';
 import { lower, optimize, formatIR } from '../compiler/ir';
+import { disassembleWat } from '../compiler/watEmit';
 import { Play, Code2, Cpu, Zap } from 'lucide-react';
 const samples: Record<string, string> = {
   fib: 'let a = 0; let b = 1; let i = 0; while (i < 10) { let t = a + b; a = b; b = t; i = i + 1; } return a;',
+  rec_fib:
+    'fn fib(n: i32) -> i32 { if (n <= 1) { return n; } return fib(n - 1) + fib(n - 2); } return fib(10);',
   gcd: 'let a = 84; let b = 30; while (b != 0) { let t = a % b; a = b; b = t; } return a;',
   primes:
     'let count = 0; let n = 2; while (n < 20) { let d = 2; let prime = 1; while (d * d <= n) { if (n % d == 0) { prime = 0; } d = d + 1; } if (prime == 1) { count = count + 1; } n = n + 1; } return count;',
@@ -34,7 +37,9 @@ export function App() {
           ? formatIR(lower(parse(source)))
           : tab === 'Opt-IR'
             ? formatIR(optimize(lower(parse(source))))
-            : hex;
+            : tab === 'WAT'
+              ? disassembleWat(source)
+              : hex;
   } catch (e) {
     display = e instanceof Error ? e.message : '';
   }
@@ -91,7 +96,7 @@ export function App() {
         </div>
         <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
           <div className="flex gap-1 border-b border-[var(--border)] p-2">
-            {['AST', 'IR', 'Opt-IR', 'Hex-WASM'].map((t) => (
+            {['AST', 'IR', 'Opt-IR', 'WAT', 'Hex-WASM'].map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}

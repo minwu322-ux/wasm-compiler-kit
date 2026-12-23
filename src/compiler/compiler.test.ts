@@ -127,3 +127,35 @@ describe('unified typecheck -> IR -> optimize -> WASM pipeline', () => {
     expect(opt.instructions.length).toBeGreaterThan(0);
   });
 });
+
+describe('user-defined functions, recursion, and IR->WAT', () => {
+  it('compiles and executes recursive Fibonacci and factorial', async () => {
+    const fib =
+      'fn fib(n: i32) -> i32 { if (n <= 1) { return n; } return fib(n - 1) + fib(n - 2); } return fib(10);';
+    expect(await execute(fib)).toBe(55);
+    const fact =
+      'fn fact(n) { if (n <= 1) { return 1; } return n * fact(n - 1); } return fact(6);';
+    expect(await execute(fact)).toBe(720);
+  });
+
+  it('compiles multiple collaborating functions', async () => {
+    const src =
+      'fn sq(x) { return x * x; } fn sumSq(a, b) { return sq(a) + sq(b); } return sumSq(3, 4);';
+    expect(await execute(src)).toBe(25);
+  });
+
+  it('rejects wrong arity or unknown user function calls in compile()', () => {
+    expect(() => compile('fn f(a, b) { return a + b; } return f(1);')).toThrow(/expects 2/);
+    expect(() => compile('return nope(1);')).toThrow(/Unknown function/);
+  });
+
+  it('emits readable WAT from optimized IR including functions and control flow', async () => {
+    const { disassembleWat } = await import('./watEmit');
+    const wat = disassembleWat(
+      'fn fib(n) { if (n <= 1) { return n; } return fib(n - 1) + fib(n - 2); } return fib(10);',
+    );
+    expect(wat).toContain('(func $fib');
+    expect(wat).toContain('call $fib');
+    expect(wat).toContain('(export "run")');
+  });
+});

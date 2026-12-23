@@ -11,7 +11,14 @@ export type IRInst =
   | { op: 'while'; condBody: readonly IRInst[]; cond: string; body: readonly IRInst[] }
   | { op: 'return'; value: string };
 
+export interface IRFunction {
+  readonly name: string;
+  readonly params: readonly string[];
+  readonly instructions: readonly IRInst[];
+}
+
 export interface IR {
+  readonly functions?: readonly IRFunction[];
   readonly instructions: readonly IRInst[];
 }
 
@@ -127,13 +134,117 @@ export function lower(program: Program): IR {
     if (pushScope) scopes.pop();
   };
 
+  const functions: IRFunction[] = [];
+  for (const fn of program.functions ?? []) {
+    const fnScopes: Array<Map<string, string>> = [new Map()];
+    const fnParams: string[] = [];
+    for (const p of fn.params) {
+      const slot = `$${p}_${slotId++}`;
+      fnScopes[0]!.set(p, slot);
+      fnParams.push(slot);
+    }
+    const prevUseSlots = useSlots;
+    const prevScopes = scopes;
+    // Lower function body using slot-based locals so parameters bind cleanly to WASM locals 0..k-1
+    const fnInsts: IRInst[] = [];
+    const fnLower = (stmts: readonly Stmt[], out: IRInst[]): void => {
+      for (const s of stmts) {
+        if (s.kind === 'let') {
+          const val = lowerFnExpr(s.value, out);
+          const slot = `$${s.name}_${slotId++}`;
+          fnScopes.at(-1)!.set(s.name, slot);
+          out.push({ op: 'store', slot, src: val });
+        } else if (s.kind === 'assign') {
+          const val = lowerFnExpr(s.value, out);
+          out.push({ op: 'store', slot: lookupIn(fnScopes, s.name), src: val });
+        } else if (s.kind === 'return') {
+          out.push({ op: 'return', value: lowerFnExpr(s.value, out) });
+        } else if (s.kind === 'expr') {
+          lowerFnExpr(s.value, out);
+        } else if (s.kind === 'if') {
+          const cond = lowerFnExpr(s.test, out);
+          const thenBody: IRInst[] = [];
+          const elseBody: IRInst[] = [];
+          fnScopes.push(new Map());
+          fnLower(s.yes, thenBody);
+          fnScopes.pop();
+          if (s.no.length) {
+            fnScopes.push(new Map());
+            fnLower(s.no, elseBody);
+            fnScopes.pop();
+          }
+          out.push({ op: 'if', cond, thenBody, elseBody });
+        } else {
+          const condBody: IRInst[] = [];
+          const cond = lowerFnExpr(s.test, condBody);
+          const body: IRInst[] = [];
+          fnScopes.push(new Map());
+          fnLower(s.body, body);
+          fnScopes.pop();
+          out.push({ op: 'while', condBody, cond, body });
+        }
+      }
+    };
+    const lookupIn = (sc: Array<Map<string, string>>, name: string): string => {
+      for (let i = sc.length - 1; i >= 0; i--) {
+        const hit = sc[i]!.get(name);
+        if (hit) return hit;
+      }
+      throw new TypeError(`Unknown variable ${name}`);
+    };
+    const lowerFnExpr = (e: Expr, out: IRInst[]): string => {
+      if (e.kind === 'number') {
+        const d = temp();
+        out.push({ op: 'const', dest: d, value: e.value | 0 });
+        return d;
+      }
+      if (e.kind === 'variable') {
+        const d = temp();
+        out.push({ op: 'load', dest: d, slot: lookupIn(fnScopes, e.name) });
+        return d;
+      }
+      if (e.kind === 'call') {
+        if (e.name === 'sqrt') throw new SyntaxError('sqrt requires f64 backend');
+        const args = e.args.map((a) => lowerFnExpr(a, out));
+        const d = temp();
+        out.push({ op: 'call', dest: d, name: e.name, args });
+        return d;
+      }
+      if (e.kind === 'unary') {
+        const v = lowerFnExpr(e.value, out);
+        const d = temp();
+        out.push({
+          op: 'bin',
+          dest: d,
+          operator: e.op === '!' ? '==' : '-',
+          left: e.op === '!' ? v : zero(out),
+          right: e.op === '!' ? zero(out) : v,
+        });
+        return d;
+      }
+      const l = lowerFnExpr(e.left, out);
+      const r = lowerFnExpr(e.right, out);
+      const d = temp();
+      out.push({ op: 'bin', dest: d, operator: e.op, left: l, right: r });
+      return d;
+    };
+    void prevUseSlots;
+    void prevScopes;
+    fnLower(fn.body, fnInsts);
+    if (!fnInsts.some((x) => x.op === 'return')) {
+      const dest = zero(fnInsts);
+      fnInsts.push({ op: 'return', value: dest });
+    }
+    functions.push({ name: fn.name, params: fnParams, instructions: fnInsts });
+  }
+
   const instructions: IRInst[] = [];
   lowerBlock(program.statements, instructions, false);
   if (!instructions.some((x) => x.op === 'return')) {
     const dest = zero(instructions);
     instructions.push({ op: 'return', value: dest });
   }
-  return { instructions };
+  return functions.length ? { functions, instructions } : { instructions };
 }
 
 function foldBin(op: string, a: number, b: number): number | undefined {
@@ -350,10 +461,20 @@ export function optimize(ir: IR): IR {
     }
     return out;
   };
-  const folded = optBlock(ir.instructions, new Map());
-  const needed = new Set<string>();
-  markNeeded(folded, needed);
-  return { instructions: dceBlock(folded, needed) };
+  const optFunc = (insts: readonly IRInst[]): IRInst[] => {
+    const folded = optBlock(insts, new Map());
+    const needed = new Set<string>();
+    markNeeded(folded, needed);
+    return dceBlock(folded, needed);
+  };
+  const optFunctions = ir.functions?.map((fn) => ({
+    ...fn,
+    instructions: optFunc(fn.instructions),
+  }));
+  const mainInsts = optFunc(ir.instructions);
+  return optFunctions?.length
+    ? { functions: optFunctions, instructions: mainInsts }
+    : { instructions: mainInsts };
 }
 
 function fmtList(insts: readonly IRInst[], indent: string): string {
@@ -386,5 +507,14 @@ function fmtList(insts: readonly IRInst[], indent: string): string {
 }
 
 export function formatIR(ir: IR): string {
-  return fmtList(ir.instructions, '');
+  const parts: string[] = [];
+  for (const fn of ir.functions ?? []) {
+    parts.push(`fn ${fn.name}(${fn.params.join(', ')}) {`);
+    if (fn.instructions.length) parts.push(fmtList(fn.instructions, '  '));
+    parts.push('}');
+  }
+  if (parts.length) parts.push('fn run() {');
+  if (ir.instructions.length) parts.push(fmtList(ir.instructions, parts.length ? '  ' : ''));
+  if (parts.length) parts.push('}');
+  return parts.join('\n');
 }

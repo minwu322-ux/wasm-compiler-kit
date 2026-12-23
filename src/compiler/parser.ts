@@ -1,7 +1,7 @@
 import { lex, type Token } from './lexer';
 export type Intrinsic = 'sqrt' | 'abs' | 'min' | 'max' | 'clamp';
 export type Expr =
-  | { kind: 'call'; name: Intrinsic; args: Expr[] }
+  | { kind: 'call'; name: string; args: Expr[] }
   | { kind: 'number'; value: number }
   | { kind: 'variable'; name: string }
   | { kind: 'binary'; op: string; left: Expr; right: Expr }
@@ -13,7 +13,13 @@ export type Stmt =
   | { kind: 'expr'; value: Expr }
   | { kind: 'if'; test: Expr; yes: Stmt[]; no: Stmt[] }
   | { kind: 'while'; test: Expr; body: Stmt[] };
+export interface FuncDecl {
+  readonly name: string;
+  readonly params: readonly string[];
+  readonly body: Stmt[];
+}
 export interface Program {
+  readonly functions?: readonly FuncDecl[];
   readonly statements: Stmt[];
 }
 export class Parser {
@@ -39,9 +45,32 @@ export class Parser {
     if (!this.accept(value)) throw new SyntaxError(`Expected '${value}' at ${this.peek().offset}`);
   }
   parse(): Program {
-    const statements = this.block(false);
-    if (this.peek().kind !== 'eof') throw new SyntaxError('Unexpected trailing token');
-    return { statements };
+    const functions: FuncDecl[] = [];
+    const statements: Stmt[] = [];
+    while (this.peek().kind !== 'eof') {
+      if (this.peek().value === 'fn') functions.push(this.funcDecl());
+      else statements.push(this.statement());
+    }
+    return functions.length ? { functions, statements } : { statements };
+  }
+  private funcDecl(): FuncDecl {
+    this.expect('fn');
+    const nameTok = this.take();
+    if (nameTok.kind !== 'identifier') throw new SyntaxError('Expected function name');
+    this.expect('(');
+    const params: string[] = [];
+    if (this.peek().value !== ')') {
+      do {
+        const p = this.take();
+        if (p.kind !== 'identifier') throw new SyntaxError('Expected parameter name');
+        params.push(p.value);
+        if (this.accept(':')) this.take();
+      } while (this.accept(','));
+    }
+    this.expect(')');
+    if (this.accept('->')) this.take();
+    const body = this.block(true);
+    return { name: nameTok.value, params, body };
   }
   private block(braced: boolean): Stmt[] {
     if (braced) this.expect('{');
@@ -110,16 +139,19 @@ export class Parser {
         left = { kind: 'number', value: token.value === 'true' ? 1 : 0 };
       else if (token.kind === 'identifier') {
         if (this.accept('(')) {
-          if (!['sqrt', 'abs', 'min', 'max', 'clamp'].includes(token.value))
-            throw new SyntaxError(`Unknown intrinsic ${token.value}`);
-          const args = [this.expression()];
-          while (this.accept(',')) args.push(this.expression());
+          const args: Expr[] = [];
+          if (this.peek().value !== ')') {
+            args.push(this.expression());
+            while (this.accept(',')) args.push(this.expression());
+          }
           this.expect(')');
-          const expectedArity =
-            token.value === 'clamp' ? 3 : ['min', 'max'].includes(token.value) ? 2 : 1;
-          if (args.length !== expectedArity)
-            throw new SyntaxError('Invalid intrinsic arity');
-          left = { kind: 'call', name: token.value as Intrinsic, args };
+          const isBuiltin = ['sqrt', 'abs', 'min', 'max', 'clamp'].includes(token.value);
+          if (isBuiltin) {
+            const expectedArity =
+              token.value === 'clamp' ? 3 : ['min', 'max'].includes(token.value) ? 2 : 1;
+            if (args.length !== expectedArity) throw new SyntaxError('Invalid intrinsic arity');
+          }
+          left = { kind: 'call', name: token.value, args };
         } else left = { kind: 'variable', name: token.value };
       } else throw new SyntaxError(`Expected expression at ${token.offset}`);
     }

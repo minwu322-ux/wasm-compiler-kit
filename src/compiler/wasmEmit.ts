@@ -54,9 +54,14 @@ export interface CompileOptions {
   readonly optimize?: boolean;
 }
 
-export function emitWasmFromIr(ir: IR): Uint8Array {
+function encodeBody(
+  params: readonly string[],
+  insts: readonly IRInst[],
+  fnIndex: ReadonlyMap<string, number>,
+): number[] {
   const locals = new Map<string, number>();
-  let nextLocal = 0;
+  params.forEach((p, idx) => locals.set(p, idx));
+  let nextLocal = params.length;
   const localFor = (name: string): number => {
     let idx = locals.get(name);
     if (idx === undefined) {
@@ -65,32 +70,20 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
     }
     return idx;
   };
-  const scratch = (tag: string): number => localFor(`__scratch_${tag}`);
   const get = (name: string): number[] => [0x20, ...uleb(localFor(name))];
   const set = (name: string): number[] => [0x21, ...uleb(localFor(name))];
 
   const emitIntrinsic = (name: string, args: readonly string[]): number[] => {
     if (name === 'abs' && args.length === 1) {
       const a = args[0]!;
-      return [
-        ...get(a),
-        0x41,
-        0,
-        ...get(a),
-        0x6b,
-        ...get(a),
-        0x41,
-        0,
-        0x4e,
-        0x1b,
-      ];
+      return [...get(a), 0x41, 0, ...get(a), 0x6b, ...get(a), 0x41, 0, 0x4e, 0x1b];
     }
     if ((name === 'min' || name === 'max') && args.length === 2) {
       const cmp = name === 'min' ? 0x48 : 0x4a;
       return [...get(args[0]!), ...get(args[1]!), ...get(args[0]!), ...get(args[1]!), cmp, 0x1b];
     }
     if (name === 'clamp' && args.length === 3) {
-      const t = scratch('clamp');
+      const t = localFor('__scratch_clamp');
       return [
         ...get(args[0]!),
         ...get(args[1]!),
@@ -111,9 +104,9 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
     throw new SyntaxError(`Unsupported intrinsic ${name}`);
   };
 
-  const emitList = (insts: readonly IRInst[]): number[] => {
+  const emitList = (list: readonly IRInst[]): number[] => {
     const out: number[] = [];
-    for (const inst of insts) {
+    for (const inst of list) {
       if (inst.op === 'const') {
         out.push(0x41, ...sleb(inst.value | 0), ...set(inst.dest));
       } else if (inst.op === 'move') {
@@ -127,7 +120,13 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
         if (op === undefined) throw new SyntaxError(`Unsupported operator ${inst.operator}`);
         out.push(...get(inst.left), ...get(inst.right), op, ...set(inst.dest));
       } else if (inst.op === 'call') {
-        out.push(...emitIntrinsic(inst.name, inst.args), ...set(inst.dest));
+        const targetIdx = fnIndex.get(inst.name);
+        if (targetIdx !== undefined) {
+          for (const a of inst.args) out.push(...get(a));
+          out.push(0x10, ...uleb(targetIdx), ...set(inst.dest));
+        } else {
+          out.push(...emitIntrinsic(inst.name, inst.args), ...set(inst.dest));
+        }
       } else if (inst.op === 'return') {
         out.push(...get(inst.value), 0x0f);
       } else if (inst.op === 'if') {
@@ -156,16 +155,48 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
     return out;
   };
 
-  const code = [...emitList(ir.instructions), 0x41, 0, 0x0b];
-  const fnBody = [
-    ...uleb(nextLocal ? 1 : 0),
-    ...(nextLocal ? [...uleb(nextLocal), 0x7f] : []),
+  const code = [...emitList(insts), 0x41, 0, 0x0b];
+  const extraCount = nextLocal - params.length;
+  return [
+    ...uleb(extraCount > 0 ? 1 : 0),
+    ...(extraCount > 0 ? [...uleb(extraCount), 0x7f] : []),
     ...code,
   ];
-  const type = section(1, [1, 0x60, 0, 1, 0x7f]);
-  const func = section(3, [1, 0]);
-  const exportSec = section(7, [1, ...str('run'), 0, 0]);
-  const codeSec = section(10, [1, ...uleb(fnBody.length), ...fnBody]);
+}
+
+export function emitWasmFromIr(ir: IR): Uint8Array {
+  const userFns = ir.functions ?? [];
+  const fnIndex = new Map<string, number>();
+  userFns.forEach((fn, idx) => fnIndex.set(fn.name, idx));
+  const runIdx = userFns.length;
+
+  const typeMap = new Map<number, number>();
+  const typeEntries: number[] = [];
+  const typeForArity = (arity: number): number => {
+    const existing = typeMap.get(arity);
+    if (existing !== undefined) return existing;
+    const id = typeMap.size;
+    typeMap.set(arity, id);
+    typeEntries.push(0x60, ...uleb(arity), ...Array<number>(arity).fill(0x7f), 1, 0x7f);
+    return id;
+  };
+
+  const funcTypeIds: number[] = [];
+  const bodies: number[][] = [];
+  for (const fn of userFns) {
+    funcTypeIds.push(typeForArity(fn.params.length));
+    bodies.push(encodeBody(fn.params, fn.instructions, fnIndex));
+  }
+  funcTypeIds.push(typeForArity(0));
+  bodies.push(encodeBody([], ir.instructions, fnIndex));
+
+  const typeSec = section(1, [...uleb(typeMap.size), ...typeEntries]);
+  const funcSec = section(3, [...uleb(funcTypeIds.length), ...funcTypeIds]);
+  const exportSec = section(7, [1, ...str('run'), 0, ...uleb(runIdx)]);
+  const codePayload: number[] = [...uleb(bodies.length)];
+  for (const b of bodies) codePayload.push(...uleb(b.length), ...b);
+  const codeSec = section(10, codePayload);
+
   return new Uint8Array([
     0,
     0x61,
@@ -175,8 +206,8 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
     0,
     0,
     0,
-    ...type,
-    ...func,
+    ...typeSec,
+    ...funcSec,
     ...exportSec,
     ...codeSec,
   ]);
