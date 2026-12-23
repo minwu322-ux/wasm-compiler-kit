@@ -22,7 +22,12 @@ export function typecheck(program: Program): void {
         (types.length !== 2 || types[0] !== types[1])
       )
         throw new TypeError('Invalid intrinsic arguments');
-      return 'f64';
+      if (
+        value.name === 'clamp' &&
+        (types.length !== 3 || types[0] !== types[1] || types[1] !== types[2])
+      )
+        throw new TypeError('Invalid clamp intrinsic arguments');
+      return value.name === 'sqrt' ? 'f64' : (types[0] ?? 'i32');
     }
     if (value.kind === 'unary') return expr(value.value);
     const left = expr(value.left),

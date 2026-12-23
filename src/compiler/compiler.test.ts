@@ -86,3 +86,44 @@ describe('real WebAssembly execution', () => {
     it(`seeded arithmetic ${n}`, async () =>
       expect(await execute(`return ${n} * 3 + ${n};`)).toBe(n * 4));
 });
+
+describe('unified typecheck -> IR -> optimize -> WASM pipeline', () => {
+  it('shrinks emitted WASM bytes when constant folding and DCE run', async () => {
+    const src = 'let unused = 123 + 456; let x = (2 + 3) * (4 + 5) - 3; return x;';
+    const unopt = compile(src, { optimize: false });
+    const opt = compile(src, { optimize: true });
+    expect(opt.length).toBeLessThan(unopt.length);
+    expect(await execute(src, { optimize: false })).toBe(42);
+    expect(await execute(src, { optimize: true })).toBe(42);
+  });
+
+  it('prunes constant if branches in IR and produces smaller WASM', async () => {
+    const src = 'if (10 > 2) { return 42; } else { let d = 1 + 2; return d * 99; }';
+    const unopt = compile(src, { optimize: false });
+    const opt = compile(src, { optimize: true });
+    expect(opt.length).toBeLessThan(unopt.length);
+    expect(await execute(src)).toBe(42);
+  });
+
+  it('compiles and executes abs, min, max, and clamp intrinsics via IR', async () => {
+    expect(await execute('return abs(-42);')).toBe(42);
+    expect(await execute('let x = -7; return abs(x) + 3;')).toBe(10);
+    expect(await execute('let a = 12; let b = 5; return min(a, b);')).toBe(5);
+    expect(await execute('let a = 12; let b = 5; return max(a, b);')).toBe(12);
+    expect(await execute('let x = 25; return clamp(x, 0, 10);')).toBe(10);
+    expect(await execute('let x = -4; return clamp(x, 0, 10);')).toBe(0);
+    expect(await execute('let x = 6; return clamp(x, 0, 10);')).toBe(6);
+  });
+
+  it('rejects unknown variables inside compile() via typechecker', () => {
+    expect(() => compile('return ghost + 1;')).toThrow(/Unknown variable/);
+  });
+
+  it('lowers and optimizes control flow without throwing', () => {
+    const ast = parse('let a = 0; let b = 1; let i = 0; while (i < 10) { let t = a + b; a = b; b = t; i = i + 1; } return a;');
+    const ir = lower(ast);
+    expect(ir.instructions.some((inst) => inst.op === 'while')).toBe(true);
+    const opt = optimize(ir);
+    expect(opt.instructions.length).toBeGreaterThan(0);
+  });
+});
