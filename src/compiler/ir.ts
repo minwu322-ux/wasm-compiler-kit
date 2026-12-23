@@ -28,6 +28,7 @@ function hasControlFlow(stmts: readonly Stmt[]): boolean {
 
 function evalIntrinsic(name: string, args: readonly number[]): number | undefined {
   if (name === 'abs' && args.length === 1) return Math.abs(args[0]! | 0);
+  if (name === 'sqrt' && args.length === 1) return Math.trunc(Math.sqrt(Math.max(0, args[0]! | 0)));
   if (name === 'min' && args.length === 2) return Math.min(args[0]! | 0, args[1]! | 0);
   if (name === 'max' && args.length === 2) return Math.max(args[0]! | 0, args[1]! | 0);
   if (name === 'clamp' && args.length === 3) {
@@ -36,6 +37,8 @@ function evalIntrinsic(name: string, args: readonly number[]): number | undefine
   }
   return undefined;
 }
+
+const PURE_BUILTINS = new Set(['abs', 'min', 'max', 'clamp', 'sqrt', 'peek']);
 
 export function lower(program: Program): IR {
   let id = 0;
@@ -75,7 +78,6 @@ export function lower(program: Program): IR {
       return dest;
     }
     if (e.kind === 'call') {
-      if (e.name === 'sqrt') throw new SyntaxError('sqrt requires f64 backend');
       const args = e.args.map((arg) => lowerExpr(arg, out));
       const dest = temp();
       out.push({ op: 'call', dest, name: e.name, args });
@@ -204,7 +206,6 @@ export function lower(program: Program): IR {
         return d;
       }
       if (e.kind === 'call') {
-        if (e.name === 'sqrt') throw new SyntaxError('sqrt requires f64 backend');
         const args = e.args.map((a) => lowerFnExpr(a, out));
         const d = temp();
         out.push({ op: 'call', dest: d, name: e.name, args });
@@ -311,7 +312,7 @@ function markNeeded(insts: readonly IRInst[], needed: Set<string>): void {
     } else if (i.op === 'bin' && needed.has(i.dest)) {
       needed.add(i.left);
       needed.add(i.right);
-    } else if (i.op === 'call' && needed.has(i.dest)) {
+    } else if (i.op === 'call' && (needed.has(i.dest) || !PURE_BUILTINS.has(i.name))) {
       for (const a of i.args) needed.add(a);
     } else if (i.op === 'move' && needed.has(i.dest)) {
       needed.add(i.src);
@@ -341,7 +342,7 @@ function dceBlock(insts: readonly IRInst[], needed: Set<string>): IRInst[] {
       needed.add(i.left);
       needed.add(i.right);
       kept.push(i);
-    } else if (i.op === 'call' && needed.has(i.dest)) {
+    } else if (i.op === 'call' && (needed.has(i.dest) || !PURE_BUILTINS.has(i.name))) {
       for (const a of i.args) needed.add(a);
       kept.push(i);
     } else if (i.op === 'const' && needed.has(i.dest)) {

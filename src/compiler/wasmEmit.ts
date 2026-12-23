@@ -101,6 +101,15 @@ function encodeBody(
         0x1b,
       ];
     }
+    if (name === 'sqrt' && args.length === 1) {
+      return [...get(args[0]!), 0xb7, 0x9f, 0xaa];
+    }
+    if (name === 'peek' && args.length === 1) {
+      return [...get(args[0]!), 0x28, 0x02, 0x00];
+    }
+    if (name === 'poke' && args.length === 2) {
+      return [...get(args[0]!), ...get(args[1]!), 0x36, 0x02, 0x00, ...get(args[1]!)];
+    }
     throw new SyntaxError(`Unsupported intrinsic ${name}`);
   };
 
@@ -192,7 +201,16 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
 
   const typeSec = section(1, [...uleb(typeMap.size), ...typeEntries]);
   const funcSec = section(3, [...uleb(funcTypeIds.length), ...funcTypeIds]);
-  const exportSec = section(7, [1, ...str('run'), 0, ...uleb(runIdx)]);
+  const memSec = section(5, [1, 0, 1]);
+  const exportSec = section(7, [
+    2,
+    ...str('run'),
+    0,
+    ...uleb(runIdx),
+    ...str('memory'),
+    2,
+    0,
+  ]);
   const codePayload: number[] = [...uleb(bodies.length)];
   for (const b of bodies) codePayload.push(...uleb(b.length), ...b);
   const codeSec = section(10, codePayload);
@@ -208,6 +226,7 @@ export function emitWasmFromIr(ir: IR): Uint8Array {
     0,
     ...typeSec,
     ...funcSec,
+    ...memSec,
     ...exportSec,
     ...codeSec,
   ]);

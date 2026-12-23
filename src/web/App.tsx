@@ -8,6 +8,8 @@ const samples: Record<string, string> = {
   fib: 'let a = 0; let b = 1; let i = 0; while (i < 10) { let t = a + b; a = b; b = t; i = i + 1; } return a;',
   rec_fib:
     'fn fib(n: i32) -> i32 { if (n <= 1) { return n; } return fib(n - 1) + fib(n - 2); } return fib(10);',
+  mem_sum:
+    'let i = 0; while (i < 5) { poke(i * 4, (i + 1) * (i + 1)); i = i + 1; } let sum = 0; i = 0; while (i < 5) { sum = sum + peek(i * 4); i = i + 1; } return sum + sqrt(144);',
   gcd: 'let a = 84; let b = 30; while (b != 0) { let t = a % b; a = b; b = t; } return a;',
   primes:
     'let count = 0; let n = 2; while (n < 20) { let d = 2; let prime = 1; while (d * d <= n) { if (n % d == 0) { prime = 0; } d = d + 1; } if (prime == 1) { count = count + 1; } n = n + 1; } return count;',

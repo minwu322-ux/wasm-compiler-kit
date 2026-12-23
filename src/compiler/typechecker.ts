@@ -22,11 +22,11 @@ export function typecheck(program: Program): void {
       if (value.kind === 'variable') return lookup(value.name);
       if (value.kind === 'call') {
         const types = value.args.map(expr);
-        if (['sqrt', 'abs', 'min', 'max', 'clamp'].includes(value.name)) {
-          if ((value.name === 'sqrt' || value.name === 'abs') && types.length !== 1)
+        if (['sqrt', 'abs', 'min', 'max', 'clamp', 'peek', 'poke'].includes(value.name)) {
+          if ((value.name === 'sqrt' || value.name === 'abs' || value.name === 'peek') && types.length !== 1)
             throw new TypeError('Invalid intrinsic arity');
           if (
-            (value.name === 'min' || value.name === 'max') &&
+            (value.name === 'min' || value.name === 'max' || value.name === 'poke') &&
             (types.length !== 2 || types[0] !== types[1])
           )
             throw new TypeError('Invalid intrinsic arguments');
@@ -35,7 +35,7 @@ export function typecheck(program: Program): void {
             (types.length !== 3 || types[0] !== types[1] || types[1] !== types[2])
           )
             throw new TypeError('Invalid clamp intrinsic arguments');
-          return value.name === 'sqrt' ? 'f64' : (types[0] ?? 'i32');
+          return 'i32';
         }
         const expected = fnArity.get(value.name);
         if (expected === undefined) throw new TypeError(`Unknown function '${value.name}'`);

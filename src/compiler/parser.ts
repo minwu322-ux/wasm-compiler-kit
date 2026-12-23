@@ -1,5 +1,5 @@
 import { lex, type Token } from './lexer';
-export type Intrinsic = 'sqrt' | 'abs' | 'min' | 'max' | 'clamp';
+export type Intrinsic = 'sqrt' | 'abs' | 'min' | 'max' | 'clamp' | 'peek' | 'poke';
 export type Expr =
   | { kind: 'call'; name: string; args: Expr[] }
   | { kind: 'number'; value: number }
@@ -145,10 +145,12 @@ export class Parser {
             while (this.accept(',')) args.push(this.expression());
           }
           this.expect(')');
-          const isBuiltin = ['sqrt', 'abs', 'min', 'max', 'clamp'].includes(token.value);
+          const isBuiltin = ['sqrt', 'abs', 'min', 'max', 'clamp', 'peek', 'poke'].includes(
+            token.value,
+          );
           if (isBuiltin) {
             const expectedArity =
-              token.value === 'clamp' ? 3 : ['min', 'max'].includes(token.value) ? 2 : 1;
+              token.value === 'clamp' ? 3 : ['min', 'max', 'poke'].includes(token.value) ? 2 : 1;
             if (args.length !== expectedArity) throw new SyntaxError('Invalid intrinsic arity');
           }
           left = { kind: 'call', name: token.value, args };

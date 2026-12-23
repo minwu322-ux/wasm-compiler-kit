@@ -1,33 +1,38 @@
 # WasmCompilerKit
 
-A TypeScript compiler playground that emits WebAssembly binaries and runs them with the platform runtime.
+![CI](https://github.com/minwu322-ux/wasm-compiler-kit/actions/workflows/ci.yml/badge.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-## Quickstart
+Pure TypeScript compiler and interactive playground that compiles a compact typed imperative language straight into executable WebAssembly binaries — with **no external compiler toolchain or WABT dependency**.
 
-- `npm install`
-- `npm run dev` to open Compiler Explorer
-- `npm run typecheck`, `npm test`, `npm run build`
+## Pipeline
+
+Every compilation runs through one unified pipeline:
+
+```text
+Source → Lexer → Parser (AST) → Typechecker → IR Lowering → Optimizer → WASM Binary Emitter → WebAssembly.instantiate
+                                                                     ↘ WAT Disassembler
+```
 
 ## Features
 
-The language supports integer expressions, `let`, assignment, `if`/`else`, `while`, and `return`. The compiler includes a three address IR, constant folding and algebraic simplification, WebAssembly binary encoding, a readable WAT renderer, and browser execution through `WebAssembly.instantiate`. `sqrt`, `abs`, `min`, and `max` are recognized by the parser and type checker; the current binary and WAT backends support i32 expressions, so f64 intrinsic execution is not available yet. Arrays and user-defined recursive functions are not part of the current language grammar.
+- **Control flow & lexical scoping**: `let`, assignments, `if / else if / else`, `while` loops, and nested blocks.
+- **User-defined functions & recursion**: `fn fib(n: i32) -> i32 { ... }` emitting multi-function WASM binaries (`type`, `func`, `memory`, `export`, `code` sections).
+- **Linear memory (64 KiB page)**: Exported `memory` with `poke(addr, val)` (`i32.store`) and `peek(addr)` (`i32.load`) marked side-effect safe so dead-code elimination never strips stores.
+- **Built-in intrinsics**: `abs`, `min`, `max`, `clamp`, and hardware `sqrt` (`f64.convert_i32_s → f64.sqrt → i32.trunc_f64_s`).
+- **Sound IR Optimizer**: Constant folding, algebraic simplification (`+0`, `-0`, `*1`, `*0`, `x-x`), copy propagation, constant branch pruning, loop-safe slot invalidation, and dead-code elimination (verified to shrink emitted WASM bytes).
+- **Interactive Playground**: Inspect `AST`, `IR`, `Opt-IR`, `WAT`, and `Hex-WASM` tabs alongside live in-browser execution.
 
-## Compiler pipeline
+## Quickstart
 
-```mermaid
-flowchart LR
-  A[Source text] --> B[Lexer]
-  B --> C[Pratt parser]
-  C --> D[AST and type checker]
-  D --> E[Three address IR]
-  E --> F[Optimization]
-  C --> G[WAT renderer]
-  D --> H[WebAssembly binary emitter]
-  H --> I[WebAssembly.instantiate]
-  F --> J[Compiler Explorer IR view]
-  G --> K[Compiler Explorer WAT tab]
+```bash
+npm install
+npm run dev       # Launch playground UI
+npm test          # Vitest suite (108 tests)
+npm run build     # TypeScript check + production build
 ```
 
-## Architecture
+## Scope & Honest Boundaries
 
-`src/compiler` contains compiler logic and binary generation. `src/web` provides the React explorer. The backend exports `run: () -> i32`; `compile` and `execute` are available as imports. See [ARCHITECTURE.md](ARCHITECTURE.md).
+- Single-module `i32`-focused educational compiler (`sqrt` converts through `f64` internally and truncates back to `i32`).
+- No strings, structs, heap allocator, or JS/WASI import table yet.

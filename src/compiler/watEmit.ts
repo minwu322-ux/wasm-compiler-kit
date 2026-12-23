@@ -91,7 +91,7 @@ export function emitWatFromIr(ir: IR): string {
     blocks.push(emitWatBody(fn.name, fn.params, fn.instructions, false, userFns));
   }
   blocks.push(emitWatBody('run', [], ir.instructions, true, userFns));
-  return `(module\n${blocks.join('\n')}\n)\n`;
+  return `(module\n  (memory (export "memory") 1)\n${blocks.join('\n')}\n)\n`;
 }
 
 export function emitWat(program: Program): string {

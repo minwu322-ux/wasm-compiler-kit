@@ -159,3 +159,26 @@ describe('user-defined functions, recursion, and IR->WAT', () => {
     expect(wat).toContain('(export "run")');
   });
 });
+
+describe('linear memory (poke/peek) and real WASM sqrt opcode', () => {
+  it('computes sqrt via f64.sqrt opcode (both folded and runtime)', async () => {
+    expect(await execute('return sqrt(144);')).toBe(12);
+    expect(await execute('let x = 81; return sqrt(x) + 1;')).toBe(10);
+    expect(await execute('let x = 200; return sqrt(x);')).toBe(14);
+  });
+
+  it('writes and reads linear memory across loops without DCE stripping poke()', async () => {
+    expect(await execute('poke(0, 10); poke(4, 32); return peek(0) + peek(4);')).toBe(42);
+    const arrSum =
+      'let i = 0; while (i < 5) { poke(i * 4, (i + 1) * (i + 1)); i = i + 1; } let s = 0; i = 0; while (i < 5) { s = s + peek(i * 4); i = i + 1; } return s;';
+    expect(await execute(arrSum)).toBe(55);
+  });
+
+  it('exports linear memory alongside run() and includes memory in WAT', async () => {
+    const inst = await WebAssembly.instantiate(compile('poke(8, 777); return peek(8);'));
+    expect(inst.instance.exports.memory).toBeInstanceOf(WebAssembly.Memory);
+    expect((inst.instance.exports.run as () => number)()).toBe(777);
+    const { disassembleWat } = await import('./watEmit');
+    expect(disassembleWat('return 1;')).toContain('(memory (export "memory") 1)');
+  });
+});
