@@ -182,3 +182,13 @@ describe('linear memory (poke/peek) and real WASM sqrt opcode', () => {
     expect(disassembleWat('return 1;')).toContain('(memory (export "memory") 1)');
   });
 });
+
+  it('executes in-place Bubble Sort in WASM linear memory', async () => {
+    const src =
+      'poke(0, 50); poke(4, 10); poke(8, 40); poke(12, 20); poke(16, 30); let i = 0; while (i < 5) { let j = 0; while (j < 4 - i) { let a = peek(j * 4); let b = peek((j + 1) * 4); if (a > b) { poke(j * 4, b); poke((j + 1) * 4, a); } j = j + 1; } i = i + 1; } return peek(0) * 100 + peek(16);';
+    const inst = await WebAssembly.instantiate(compile(src));
+    const ret = (inst.instance.exports.run as () => number)();
+    expect(ret).toBe(1050);
+    const view = new Int32Array((inst.instance.exports.memory as WebAssembly.Memory).buffer);
+    expect([...view.slice(0, 5)]).toEqual([10, 20, 30, 40, 50]);
+  });

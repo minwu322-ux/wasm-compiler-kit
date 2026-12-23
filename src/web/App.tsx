@@ -10,6 +10,8 @@ const samples: Record<string, string> = {
     'fn fib(n: i32) -> i32 { if (n <= 1) { return n; } return fib(n - 1) + fib(n - 2); } return fib(10);',
   mem_sum:
     'let i = 0; while (i < 5) { poke(i * 4, (i + 1) * (i + 1)); i = i + 1; } let sum = 0; i = 0; while (i < 5) { sum = sum + peek(i * 4); i = i + 1; } return sum + sqrt(144);',
+  mem_sort:
+    'poke(0, 50); poke(4, 10); poke(8, 40); poke(12, 20); poke(16, 30); let i = 0; while (i < 5) { let j = 0; while (j < 4 - i) { let a = peek(j * 4); let b = peek((j + 1) * 4); if (a > b) { poke(j * 4, b); poke((j + 1) * 4, a); } j = j + 1; } i = i + 1; } return peek(0) * 100 + peek(16);',
   gcd: 'let a = 84; let b = 30; while (b != 0) { let t = a % b; a = b; b = t; } return a;',
   primes:
     'let count = 0; let n = 2; while (n < 20) { let d = 2; let prime = 1; while (d * d <= n) { if (n % d == 0) { prime = 0; } d = d + 1; } if (prime == 1) { count = count + 1; } n = n + 1; } return count;',

@@ -1,17 +1,19 @@
-# WasmCompilerKit
+﻿# WasmCompilerKit
 
 ![CI](https://github.com/minwu322-ux/wasm-compiler-kit/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-Pure TypeScript compiler and interactive playground that compiles a compact typed imperative language straight into executable WebAssembly binaries — with **no external compiler toolchain or WABT dependency**.
+![Preview](docs/preview.png)
+
+Pure TypeScript compiler and interactive playground that compiles a compact typed imperative language straight into executable WebAssembly binaries 鈥?with **no external compiler toolchain or WABT dependency**.
 
 ## Pipeline
 
 Every compilation runs through one unified pipeline:
 
 ```text
-Source → Lexer → Parser (AST) → Typechecker → IR Lowering → Optimizer → WASM Binary Emitter → WebAssembly.instantiate
-                                                                     ↘ WAT Disassembler
+Source 鈫?Lexer 鈫?Parser (AST) 鈫?Typechecker 鈫?IR Lowering 鈫?Optimizer 鈫?WASM Binary Emitter 鈫?WebAssembly.instantiate
+                                                                     鈫?WAT Disassembler
 ```
 
 ## Features
@@ -19,7 +21,7 @@ Source → Lexer → Parser (AST) → Typechecker → IR Lowering → Optimizer 
 - **Control flow & lexical scoping**: `let`, assignments, `if / else if / else`, `while` loops, and nested blocks.
 - **User-defined functions & recursion**: `fn fib(n: i32) -> i32 { ... }` emitting multi-function WASM binaries (`type`, `func`, `memory`, `export`, `code` sections).
 - **Linear memory (64 KiB page)**: Exported `memory` with `poke(addr, val)` (`i32.store`) and `peek(addr)` (`i32.load`) marked side-effect safe so dead-code elimination never strips stores.
-- **Built-in intrinsics**: `abs`, `min`, `max`, `clamp`, and hardware `sqrt` (`f64.convert_i32_s → f64.sqrt → i32.trunc_f64_s`).
+- **Built-in intrinsics**: `abs`, `min`, `max`, `clamp`, and hardware `sqrt` (`f64.convert_i32_s 鈫?f64.sqrt 鈫?i32.trunc_f64_s`).
 - **Sound IR Optimizer**: Constant folding, algebraic simplification (`+0`, `-0`, `*1`, `*0`, `x-x`), copy propagation, constant branch pruning, loop-safe slot invalidation, and dead-code elimination (verified to shrink emitted WASM bytes).
 - **Interactive Playground**: Inspect `AST`, `IR`, `Opt-IR`, `WAT`, and `Hex-WASM` tabs alongside live in-browser execution.
 
